@@ -332,12 +332,16 @@
 
       /* ---------------- rope stage spacer ---------------- */
       #ropeZone {
-        --rope-overhang: clamp(24px, 3.4vw, 48px);
+        /* JS replaces these fallbacks with values derived from the actual
+           rope curve and card size. The extra render room prevents the
+           canvas from trimming the raised rope ends or card shadows. */
+        --rope-overhang: clamp(56px, 7vw, 104px);
+        --rope-min-height: clamp(280px, 32vw, 370px);
         position: relative;
         isolation: isolate;
         flex: 1 1 auto;
-        min-height: clamp(240px, 25vw, 310px);
-        margin-top: clamp(10px, 1.4vw, 20px);
+        min-height: var(--rope-min-height);
+        margin-top: clamp(18px, 2vw, 28px);
       }
       #ropeHit {
         position: absolute;
@@ -439,7 +443,7 @@
           line-height: 0.92;
         }
         #ropeZone {
-          min-height: clamp(230px, 56vw, 300px);
+          --rope-min-height: clamp(255px, 66vw, 310px);
         }
         .hero {
           padding-top: clamp(24px, 6vw, 38px);
@@ -668,9 +672,18 @@
         { title: "Science", topic: "science", kind: "atom" },
       ];
 
-      /* Drop CORS-enabled photo URLs here, index-matched to THEMES, and they
-   replace the generated artwork as soon as they load.                       */
-      const PHOTOS = [];
+      /* Deterministic, topic-matched Picsum images. These are index-matched to
+         THEMES; the generated scenes remain in place as loading fallbacks. */
+      const PHOTOS = [
+        "https://picsum.photos/id/237/640/768", // Animals — dog
+        "https://picsum.photos/id/318/640/768", // History — Eiffel Tower
+        "https://picsum.photos/id/1015/640/768", // Geography — fjord landscape
+        "https://picsum.photos/id/250/640/768", // Entertainment — classic camera
+        "https://picsum.photos/id/180/640/768", // Numbers — study notes and laptop
+        "https://picsum.photos/id/145/640/768", // Music — guitar
+        "https://picsum.photos/id/823/640/768", // Art — photography
+        "https://picsum.photos/id/119/640/768", // Science — technology workspace
+      ];
 
       document.getElementById("srList").innerHTML = THEMES.map(
         (t) => `<li>${t.title} — learn about ${t.topic} for kids</li>`,
@@ -1271,8 +1284,32 @@
       const L = {};
 
       function layout() {
-        const W = canvas.clientWidth,
-          H = canvas.clientHeight;
+        const W = canvas.clientWidth;
+
+        /* Size the canvas bleed from the same measurements used by WebGL.
+           Keeping this in sync is important around the tablet breakpoint,
+           where the cards are proportionally largest. */
+        L.halfWpx = W * 0.5;
+        L.cardWpx =
+          W < 640 ? W * 0.435 : W < 1024 ? W * 0.245 : Math.min(W * 0.179, 236);
+        L.cardHpx = L.cardWpx * CFG.card.ratio;
+        L.spacingPx = L.cardWpx * CFG.card.spacing;
+        L.slots = Math.max(5, Math.ceil((2.75 * L.halfWpx) / L.spacingPx));
+        L.halfSpanPx = L.slots * L.spacingPx * 0.5;
+
+        const tEdge = Math.min(0.92, L.halfWpx / L.halfSpanPx);
+        L.sagPx = (CFG.line.riseFrac * L.halfWpx) / (1 - tEdge * tEdge);
+        L.tiltPx = (CFG.line.tiltFrac * W) / (2 * tEdge);
+
+        const topRisePx =
+          L.sagPx * tEdge * tEdge + Math.abs(L.tiltPx * tEdge);
+        const clipDropPx = L.cardWpx * CFG.clip.h * CFG.clip.drop;
+        const renderOverhangPx = Math.ceil(topRisePx + 18);
+        const renderDepthPx = Math.ceil(clipDropPx + L.cardHpx * 1.1 + 28);
+        ropeZone.style.setProperty("--rope-overhang", `${renderOverhangPx}px`);
+        ropeZone.style.setProperty("--rope-min-height", `${renderDepthPx}px`);
+
+        const H = canvas.clientHeight;
         camera.aspect = W / H;
         camera.updateProjectionMatrix();
         renderer.setSize(W, H, false);
@@ -1282,24 +1319,12 @@
           CFG.camera.z *
           Math.tan(THREE.MathUtils.degToRad(CFG.camera.fov) * 0.5);
         L.ppu = H / L.worldH;
-        L.halfWpx = W * 0.5;
         L.viewH = H;
 
-        L.cardWpx =
-          W < 640 ? W * 0.435 : W < 1024 ? W * 0.245 : Math.min(W * 0.179, 236);
-        L.cardHpx = L.cardWpx * CFG.card.ratio;
-        L.spacingPx = L.cardWpx * CFG.card.spacing;
-
-        L.slots = Math.max(5, Math.ceil((2.75 * L.halfWpx) / L.spacingPx));
-        L.halfSpanPx = L.slots * L.spacingPx * 0.5;
-
         /* solve sag / tilt so the on-screen curvature is identical at every width */
-        const tEdge = Math.min(0.92, L.halfWpx / L.halfSpanPx);
         L.anchorPx =
           ropeZone.getBoundingClientRect().top -
           canvas.getBoundingClientRect().top;
-        L.sagPx = (CFG.line.riseFrac * L.halfWpx) / (1 - tEdge * tEdge);
-        L.tiltPx = (CFG.line.tiltFrac * W) / (2 * tEdge);
 
         L.cardW = L.cardWpx / L.ppu;
         L.cardH = L.cardHpx / L.ppu;
